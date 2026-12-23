@@ -72,8 +72,9 @@ enum ControlActionKind {
 @MainActor
 final class WindowControlButton: NSView {
     let kind: ControlActionKind
-    var style: ButtonStyle = .windows { didSet { needsDisplay = true } }
+    var style: ButtonStyle = .dots { didSet { needsDisplay = true } }
     var isDarkBackground: Bool = true { didSet { needsDisplay = true } }
+    var isGroupHovered: Bool = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
 
     private var isHovered = false
@@ -200,40 +201,61 @@ final class WindowControlButton: NSView {
     }
 
     private func drawDotStyle() {
-        let dotSize: CGFloat = 12
+        let dotSize: CGFloat = 12.0
         let dotRect = NSRect(
             x: bounds.midX - dotSize / 2,
             y: bounds.midY - dotSize / 2,
             width: dotSize,
             height: dotSize
         )
-        let dotColor: NSColor
+
+        let fillColor: NSColor
+        let strokeColor: NSColor
+        let glyphColor: NSColor
+
         switch kind {
-        case .minimize: dotColor = NSColor(srgbRed: 0.996, green: 0.737, blue: 0.180, alpha: 1.0)
-        case .maximize: dotColor = NSColor(srgbRed: 0.157, green: 0.784, blue: 0.251, alpha: 1.0)
-        case .close:    dotColor = NSColor(srgbRed: 1.000, green: 0.373, blue: 0.337, alpha: 1.0)
+        case .minimize:
+            fillColor = NSColor(srgbRed: 0.996, green: 0.737, blue: 0.180, alpha: 1.0)   // #FEBC2E
+            strokeColor = NSColor(srgbRed: 0.847, green: 0.620, blue: 0.141, alpha: 0.85) // #D89E24
+            glyphColor = NSColor(srgbRed: 0.600, green: 0.341, blue: 0.000, alpha: 0.85)  // #995700
+        case .maximize:
+            fillColor = NSColor(srgbRed: 0.157, green: 0.784, blue: 0.251, alpha: 1.0)   // #28C840
+            strokeColor = NSColor(srgbRed: 0.102, green: 0.671, blue: 0.161, alpha: 0.85) // #1AAB29
+            glyphColor = NSColor(srgbRed: 0.000, green: 0.396, blue: 0.000, alpha: 0.85)  // #006500
+        case .close:
+            fillColor = NSColor(srgbRed: 1.000, green: 0.373, blue: 0.341, alpha: 1.0)   // #FF5F57
+            strokeColor = NSColor(srgbRed: 0.878, green: 0.267, blue: 0.243, alpha: 0.85) // #E0443E
+            glyphColor = NSColor(srgbRed: 0.302, green: 0.000, blue: 0.000, alpha: 0.82)  // #4D0000
         }
 
         let circle = NSBezierPath(ovalIn: dotRect)
-        (isPressed ? dotColor.blended(withFraction: 0.25, of: .black) ?? dotColor : dotColor).setFill()
+        let activeFill = isPressed
+            ? (fillColor.blended(withFraction: 0.22, of: .black) ?? fillColor)
+            : fillColor
+        activeFill.setFill()
         circle.fill()
 
-        if isHovered {
-            NSColor(white: 0.0, alpha: 0.55).setStroke()
+        strokeColor.setStroke()
+        circle.lineWidth = 0.6
+        circle.stroke()
+
+        // Like native macOS traffic lights, hovering anywhere on the group shows all 3 symbols
+        if isGroupHovered || isHovered || isPressed {
+            glyphColor.setStroke()
             let cx = bounds.midX
             let cy = bounds.midY
             let glyph = NSBezierPath()
-            glyph.lineWidth = 1.2
+            glyph.lineWidth = 1.25
             glyph.lineCapStyle = .round
             switch kind {
             case .minimize:
-                glyph.move(to: NSPoint(x: cx - 3, y: cy))
-                glyph.line(to: NSPoint(x: cx + 3, y: cy))
+                glyph.move(to: NSPoint(x: cx - 3.2, y: cy))
+                glyph.line(to: NSPoint(x: cx + 3.2, y: cy))
             case .maximize:
-                glyph.move(to: NSPoint(x: cx - 3, y: cy))
-                glyph.line(to: NSPoint(x: cx + 3, y: cy))
-                glyph.move(to: NSPoint(x: cx, y: cy - 3))
-                glyph.line(to: NSPoint(x: cx, y: cy + 3))
+                glyph.move(to: NSPoint(x: cx - 3.0, y: cy))
+                glyph.line(to: NSPoint(x: cx + 3.0, y: cy))
+                glyph.move(to: NSPoint(x: cx, y: cy - 3.0))
+                glyph.line(to: NSPoint(x: cx, y: cy + 3.0))
             case .close:
                 glyph.move(to: NSPoint(x: cx - 2.6, y: cy - 2.6))
                 glyph.line(to: NSPoint(x: cx + 2.6, y: cy + 2.6))
@@ -245,17 +267,49 @@ final class WindowControlButton: NSView {
     }
 }
 
+// MARK: - Group-Hover Container View
+
+@MainActor
+private final class ControlsContainerView: NSView {
+    var onHoverChanged: ((Bool) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
+    }
+}
+
 // MARK: - Right-Side Controls Panel (Minimize, Maximize, Close)
 
 @MainActor
 final class RightControlsPanel {
     private let panel: FloatingOverlayPanel
-    private let container: NSView
+    private let container: ControlsContainerView
     private let minButton: WindowControlButton
     private let maxButton: WindowControlButton
     private let closeButton: WindowControlButton
 
-    static let panelSize = NSSize(width: 98, height: 26)
+    private static let dotsPanelSize = NSSize(width: 68, height: 24)
+    private static let windowsPanelSize = NSSize(width: 98, height: 26)
 
     var onMinimize: (() -> Void)? {
         didSet { minButton.onClick = onMinimize }
@@ -268,36 +322,62 @@ final class RightControlsPanel {
     }
 
     init() {
-        let rect = NSRect(origin: .zero, size: Self.panelSize)
-        panel = FloatingOverlayPanel(contentRect: rect, hasShadow: true)
+        let rect = NSRect(origin: .zero, size: Self.dotsPanelSize)
+        panel = FloatingOverlayPanel(contentRect: rect, hasShadow: false)
 
-        container = NSView(frame: rect)
+        container = ControlsContainerView(frame: rect)
         container.wantsLayer = true
-        container.layer?.cornerRadius = 7
-        container.layer?.borderWidth = 0.75
+        container.layer?.cornerRadius = 6
         container.layer?.masksToBounds = true
 
-        let btnW: CGFloat = 30
-        let btnH: CGFloat = 22
-        let y: CGFloat = 2
-
-        minButton = WindowControlButton(kind: .minimize, frame: NSRect(x: 4, y: y, width: btnW, height: btnH))
-        maxButton = WindowControlButton(kind: .maximize, frame: NSRect(x: 34, y: y, width: btnW, height: btnH))
-        closeButton = WindowControlButton(kind: .close, frame: NSRect(x: 64, y: y, width: btnW, height: btnH))
+        minButton = WindowControlButton(kind: .minimize, frame: .zero)
+        maxButton = WindowControlButton(kind: .maximize, frame: .zero)
+        closeButton = WindowControlButton(kind: .close, frame: .zero)
 
         container.addSubview(minButton)
         container.addSubview(maxButton)
         container.addSubview(closeButton)
 
+        container.onHoverChanged = { [weak self] hovering in
+            guard let self else { return }
+            self.minButton.isGroupHovered = hovering
+            self.maxButton.isGroupHovered = hovering
+            self.closeButton.isGroupHovered = hovering
+        }
+
         panel.contentView = container
+        layoutButtons(for: .dots)
+    }
+
+    private func layoutButtons(for style: ButtonStyle) {
+        switch style {
+        case .dots:
+            // Native macOS spacing: 12pt dots spaced 8pt apart (20pt center-to-center)
+            let btnW: CGFloat = 20
+            let btnH: CGFloat = 24
+            minButton.frame = NSRect(x: 4, y: 0, width: btnW, height: btnH)
+            maxButton.frame = NSRect(x: 24, y: 0, width: btnW, height: btnH)
+            closeButton.frame = NSRect(x: 44, y: 0, width: btnW, height: btnH)
+        case .windows:
+            let btnW: CGFloat = 30
+            let btnH: CGFloat = 22
+            minButton.frame = NSRect(x: 4, y: 2, width: btnW, height: btnH)
+            maxButton.frame = NSRect(x: 34, y: 2, width: btnW, height: btnH)
+            closeButton.frame = NSRect(x: 64, y: 2, width: btnW, height: btnH)
+        }
     }
 
     func update(window: TrackedWindow, titlebarColor: NSColor) {
         let settings = AppSettings.shared
         let isDark = Self.isColorDark(titlebarColor)
+        let panelSize = (settings.buttonStyle == .dots) ? Self.dotsPanelSize : Self.windowsPanelSize
 
-        // Blend capsule cleanly with the window's titlebar color
-        container.layer?.backgroundColor = titlebarColor.withAlphaComponent(0.95).cgColor
+        // In macOS dots mode inside the titlebar, blend seamlessly with no visible box or shadow
+        let showBox = (settings.buttonStyle == .windows) || settings.dockAboveTitlebar
+        panel.hasShadow = showBox
+        container.layer?.cornerRadius = showBox ? 7 : 5
+        container.layer?.backgroundColor = titlebarColor.withAlphaComponent(showBox ? 0.95 : 1.0).cgColor
+        container.layer?.borderWidth = showBox ? 0.75 : 0.0
         container.layer?.borderColor = (isDark
             ? NSColor(white: 1.0, alpha: 0.14)
             : NSColor(white: 0.0, alpha: 0.14)
@@ -307,23 +387,25 @@ final class RightControlsPanel {
             btn.style = settings.buttonStyle
             btn.isDarkBackground = isDark
         }
+        layoutButtons(for: settings.buttonStyle)
 
         let winFrame = window.cocoaFrame
-        let x = winFrame.maxX - Self.panelSize.width - CGFloat(settings.rightOffset.rawValue)
+        let x = winFrame.maxX - panelSize.width - CGFloat(settings.rightOffset.rawValue)
 
         let y: CGFloat
         if settings.dockAboveTitlebar {
             y = winFrame.maxY + 4
         } else if let tlCocoa = window.trafficLightsCocoaRect {
             // Vertically align right-side controls with the window's own titlebar traffic lights
-            y = tlCocoa.midY - (Self.panelSize.height / 2)
+            y = tlCocoa.midY - (panelSize.height / 2)
         } else {
-            y = winFrame.maxY - Self.panelSize.height - 6
+            y = winFrame.maxY - panelSize.height - 6
         }
 
-        let targetFrame = NSRect(origin: NSPoint(x: x.rounded(), y: y.rounded()), size: Self.panelSize)
+        let targetFrame = NSRect(origin: NSPoint(x: x.rounded(), y: y.rounded()), size: panelSize)
         if panel.frame != targetFrame {
             panel.setFrame(targetFrame, display: true)
+            container.frame = NSRect(origin: .zero, size: panelSize)
         }
 
         if !panel.isVisible {
