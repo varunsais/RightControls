@@ -68,8 +68,10 @@ if [[ "${1:-}" == "--install" ]]; then
   pkill -x "$APP_NAME" 2>/dev/null || true
   rm -rf "/Applications/$APP_NAME.app"
   cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
+  # Re-signing ad-hoc invalidates the old Accessibility hash, so reset cleanly so macOS prompts fresh.
+  tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
   open "/Applications/$APP_NAME.app"
-  echo "Launched /Applications/$APP_NAME.app!"
+  echo "Launched /Applications/$APP_NAME.app! Re-enable Accessibility when prompted."
 else
   echo "Done! Built at: $APP_BUNDLE"
   echo "Run: open \"$APP_BUNDLE\"   (or re-run with ./build-app.sh --install)"

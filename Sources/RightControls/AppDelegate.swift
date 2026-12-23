@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -201,6 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        let isLoginEnabled = (SMAppService.mainApp.status == .enabled)
+        menu.addItem(makeToggle("Open at Login", isOn: isLoginEnabled, action: #selector(toggleOpenAtLogin)))
+
         let refreshItem = NSMenuItem(title: "Refresh Titlebar Color", action: #selector(refreshColor), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
@@ -237,6 +241,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleDockAbove() {
         AppSettings.shared.dockAboveTitlebar.toggle()
+    }
+
+    @objc private func toggleOpenAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     @objc private func selectButtonStyle(_ sender: NSMenuItem) {
