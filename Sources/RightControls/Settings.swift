@@ -13,13 +13,15 @@ enum MaximizeMode: String, CaseIterable {
 }
 
 enum ButtonStyle: String, CaseIterable {
-    case dots = "dots"
+    case coloredWindows = "coloredWindows"
     case windows = "windows"
+    case dots = "dots"
 
     var title: String {
         switch self {
-        case .dots: return "macOS Colored Dots"
-        case .windows: return "Windows Icons (—  □  ✕)"
+        case .coloredWindows: return "Colored Icons (—  □  ✕)"
+        case .windows: return "Monochrome Icons (—  □  ✕)"
+        case .dots: return "macOS Dots"
         }
     }
 }
@@ -102,7 +104,7 @@ final class AppSettings {
         get {
             guard let raw = defaults.string(forKey: "buttonStyle"),
                   let style = ButtonStyle(rawValue: raw) else {
-                return .dots
+                return .coloredWindows
             }
             return style
         }

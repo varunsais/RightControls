@@ -72,7 +72,7 @@ enum ControlActionKind {
 @MainActor
 final class WindowControlButton: NSView {
     let kind: ControlActionKind
-    var style: ButtonStyle = .dots { didSet { needsDisplay = true } }
+    var style: ButtonStyle = .coloredWindows { didSet { needsDisplay = true } }
     var isDarkBackground: Bool = true { didSet { needsDisplay = true } }
     var isGroupHovered: Bool = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
@@ -140,14 +140,73 @@ final class WindowControlButton: NSView {
         super.draw(dirtyRect)
 
         switch style {
+        case .coloredWindows:
+            drawColoredWindowsStyle()
         case .windows:
-            drawWindowsStyle()
+            drawMonochromeWindowsStyle()
         case .dots:
             drawDotStyle()
         }
     }
 
-    private func drawWindowsStyle() {
+    private func macColors() -> (fill: NSColor, stroke: NSColor, darkGlyph: NSColor) {
+        switch kind {
+        case .minimize:
+            return (
+                NSColor(srgbRed: 0.996, green: 0.737, blue: 0.180, alpha: 1.0), // #FEBC2E Yellow
+                NSColor(srgbRed: 0.847, green: 0.620, blue: 0.141, alpha: 0.9),
+                NSColor(srgbRed: 0.380, green: 0.220, blue: 0.000, alpha: 0.95)
+            )
+        case .maximize:
+            return (
+                NSColor(srgbRed: 0.157, green: 0.784, blue: 0.251, alpha: 1.0), // #28C840 Green
+                NSColor(srgbRed: 0.102, green: 0.671, blue: 0.161, alpha: 0.9),
+                NSColor(srgbRed: 0.000, green: 0.280, blue: 0.040, alpha: 0.95)
+            )
+        case .close:
+            return (
+                NSColor(srgbRed: 1.000, green: 0.373, blue: 0.341, alpha: 1.0), // #FF5F57 Red
+                NSColor(srgbRed: 0.878, green: 0.267, blue: 0.243, alpha: 0.9),
+                NSColor.white
+            )
+        }
+    }
+
+    private func drawColoredWindowsStyle() {
+        let colors = macColors()
+        let pillRect = bounds.insetBy(dx: 1.5, dy: 1.5)
+        let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 5, yRadius: 5)
+
+        let bgColor: NSColor
+        let iconColor: NSColor
+
+        if isPressed {
+            bgColor = colors.fill.blended(withFraction: 0.22, of: .black) ?? colors.fill
+            iconColor = colors.darkGlyph
+        } else if isHovered {
+            bgColor = colors.fill
+            iconColor = colors.darkGlyph
+        } else {
+            // Subtle Mac-colored button fill at rest with crisp Mac-colored icon
+            bgColor = colors.fill.withAlphaComponent(isDarkBackground ? 0.18 : 0.22)
+            iconColor = isDarkBackground
+                ? colors.fill
+                : (colors.fill.blended(withFraction: 0.22, of: .black) ?? colors.fill)
+        }
+
+        bgColor.setFill()
+        pillPath.fill()
+
+        if !isHovered && !isPressed {
+            colors.fill.withAlphaComponent(isDarkBackground ? 0.45 : 0.55).setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+        }
+
+        drawWindowsGlyph(color: iconColor)
+    }
+
+    private func drawMonochromeWindowsStyle() {
         let pillRect = bounds.insetBy(dx: 1, dy: 1)
         let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 5, yRadius: 5)
 
@@ -174,27 +233,31 @@ final class WindowControlButton: NSView {
                 ? NSColor(white: 0.94, alpha: 0.95)
                 : NSColor(white: 0.14, alpha: 0.92)
         }
-        iconColor.setStroke()
 
+        drawWindowsGlyph(color: iconColor)
+    }
+
+    private func drawWindowsGlyph(color: NSColor) {
+        color.setStroke()
         let cx = bounds.midX
         let cy = bounds.midY
         let path = NSBezierPath()
-        path.lineWidth = 1.35
+        path.lineWidth = 1.5
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
 
         switch kind {
         case .minimize:
-            path.move(to: NSPoint(x: cx - 5, y: cy))
-            path.line(to: NSPoint(x: cx + 5, y: cy))
+            path.move(to: NSPoint(x: cx - 4.8, y: cy))
+            path.line(to: NSPoint(x: cx + 4.8, y: cy))
         case .maximize:
-            let box = NSRect(x: cx - 4.5, y: cy - 4.5, width: 9, height: 9)
+            let box = NSRect(x: cx - 4.2, y: cy - 4.2, width: 8.4, height: 8.4)
             path.appendRoundedRect(box, xRadius: 1.2, yRadius: 1.2)
         case .close:
-            path.move(to: NSPoint(x: cx - 4.5, y: cy - 4.5))
-            path.line(to: NSPoint(x: cx + 4.5, y: cy + 4.5))
-            path.move(to: NSPoint(x: cx + 4.5, y: cy - 4.5))
-            path.line(to: NSPoint(x: cx - 4.5, y: cy + 4.5))
+            path.move(to: NSPoint(x: cx - 4.2, y: cy - 4.2))
+            path.line(to: NSPoint(x: cx + 4.2, y: cy + 4.2))
+            path.move(to: NSPoint(x: cx + 4.2, y: cy - 4.2))
+            path.line(to: NSPoint(x: cx - 4.2, y: cy + 4.2))
         }
 
         path.stroke()
@@ -209,39 +272,23 @@ final class WindowControlButton: NSView {
             height: dotSize
         )
 
-        let fillColor: NSColor
-        let strokeColor: NSColor
-        let glyphColor: NSColor
-
-        switch kind {
-        case .minimize:
-            fillColor = NSColor(srgbRed: 0.996, green: 0.737, blue: 0.180, alpha: 1.0)   // #FEBC2E
-            strokeColor = NSColor(srgbRed: 0.847, green: 0.620, blue: 0.141, alpha: 0.85) // #D89E24
-            glyphColor = NSColor(srgbRed: 0.600, green: 0.341, blue: 0.000, alpha: 0.85)  // #995700
-        case .maximize:
-            fillColor = NSColor(srgbRed: 0.157, green: 0.784, blue: 0.251, alpha: 1.0)   // #28C840
-            strokeColor = NSColor(srgbRed: 0.102, green: 0.671, blue: 0.161, alpha: 0.85) // #1AAB29
-            glyphColor = NSColor(srgbRed: 0.000, green: 0.396, blue: 0.000, alpha: 0.85)  // #006500
-        case .close:
-            fillColor = NSColor(srgbRed: 1.000, green: 0.373, blue: 0.341, alpha: 1.0)   // #FF5F57
-            strokeColor = NSColor(srgbRed: 0.878, green: 0.267, blue: 0.243, alpha: 0.85) // #E0443E
-            glyphColor = NSColor(srgbRed: 0.302, green: 0.000, blue: 0.000, alpha: 0.82)  // #4D0000
-        }
-
+        let colors = macColors()
         let circle = NSBezierPath(ovalIn: dotRect)
         let activeFill = isPressed
-            ? (fillColor.blended(withFraction: 0.22, of: .black) ?? fillColor)
-            : fillColor
+            ? (colors.fill.blended(withFraction: 0.22, of: .black) ?? colors.fill)
+            : colors.fill
         activeFill.setFill()
         circle.fill()
 
-        strokeColor.setStroke()
+        colors.stroke.setStroke()
         circle.lineWidth = 0.6
         circle.stroke()
 
-        // Like native macOS traffic lights, hovering anywhere on the group shows all 3 symbols
         if isGroupHovered || isHovered || isPressed {
-            glyphColor.setStroke()
+            let dotGlyphColor: NSColor = (kind == .close)
+                ? NSColor(srgbRed: 0.302, green: 0.000, blue: 0.000, alpha: 0.85)
+                : colors.darkGlyph
+            dotGlyphColor.setStroke()
             let cx = bounds.midX
             let cy = bounds.midY
             let glyph = NSBezierPath()
@@ -322,12 +369,12 @@ final class RightControlsPanel {
     }
 
     init() {
-        let rect = NSRect(origin: .zero, size: Self.dotsPanelSize)
-        panel = FloatingOverlayPanel(contentRect: rect, hasShadow: false)
+        let rect = NSRect(origin: .zero, size: Self.windowsPanelSize)
+        panel = FloatingOverlayPanel(contentRect: rect, hasShadow: true)
 
         container = ControlsContainerView(frame: rect)
         container.wantsLayer = true
-        container.layer?.cornerRadius = 6
+        container.layer?.cornerRadius = 7
         container.layer?.masksToBounds = true
 
         minButton = WindowControlButton(kind: .minimize, frame: .zero)
@@ -346,19 +393,18 @@ final class RightControlsPanel {
         }
 
         panel.contentView = container
-        layoutButtons(for: .dots)
+        layoutButtons(for: .coloredWindows)
     }
 
     private func layoutButtons(for style: ButtonStyle) {
         switch style {
         case .dots:
-            // Native macOS spacing: 12pt dots spaced 8pt apart (20pt center-to-center)
             let btnW: CGFloat = 20
             let btnH: CGFloat = 24
             minButton.frame = NSRect(x: 4, y: 0, width: btnW, height: btnH)
             maxButton.frame = NSRect(x: 24, y: 0, width: btnW, height: btnH)
             closeButton.frame = NSRect(x: 44, y: 0, width: btnW, height: btnH)
-        case .windows:
+        case .coloredWindows, .windows:
             let btnW: CGFloat = 30
             let btnH: CGFloat = 22
             minButton.frame = NSRect(x: 4, y: 2, width: btnW, height: btnH)
@@ -372,11 +418,10 @@ final class RightControlsPanel {
         let isDark = Self.isColorDark(titlebarColor)
         let panelSize = (settings.buttonStyle == .dots) ? Self.dotsPanelSize : Self.windowsPanelSize
 
-        // In macOS dots mode inside the titlebar, blend seamlessly with no visible box or shadow
-        let showBox = (settings.buttonStyle == .windows) || settings.dockAboveTitlebar
+        let showBox = (settings.buttonStyle != .dots) || settings.dockAboveTitlebar
         panel.hasShadow = showBox
         container.layer?.cornerRadius = showBox ? 7 : 5
-        container.layer?.backgroundColor = titlebarColor.withAlphaComponent(showBox ? 0.95 : 1.0).cgColor
+        container.layer?.backgroundColor = titlebarColor.withAlphaComponent(showBox ? 0.96 : 1.0).cgColor
         container.layer?.borderWidth = showBox ? 0.75 : 0.0
         container.layer?.borderColor = (isDark
             ? NSColor(white: 1.0, alpha: 0.14)
@@ -396,7 +441,6 @@ final class RightControlsPanel {
         if settings.dockAboveTitlebar {
             y = winFrame.maxY + 4
         } else if let tlCocoa = window.trafficLightsCocoaRect {
-            // Vertically align right-side controls with the window's own titlebar traffic lights
             y = tlCocoa.midY - (panelSize.height / 2)
         } else {
             y = winFrame.maxY - panelSize.height - 6
